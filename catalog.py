@@ -16,7 +16,14 @@ import sys
 
 REPO = "keyur-tbd/payment_advice_scheduler"
 ADVICE_RUNS_ON = "GitHub Actions: Payment advice to Supabase (payment_advice.yml)"
-ADVICE_SCHEDULE = "cron '30 4,9,14 * * *' UTC = 10:00, 15:00, 20:00 IST"
+# Started by pg_cron in Supabase (sql/pg_cron_dispatch.sql); the workflows' own GitHub crons are only a fallback.
+ADVICE_SCHEDULE = ("pg_cron pa-advice-dispatch '30 3-14 * * *' UTC = hourly 09:00-20:00 IST (workflow_dispatch); "
+                   "GitHub fallback '30 4,9,14 * * *' UTC")
+RIL_PORTAL_SCHEDULE = "pg_cron pa-ril-portal-dispatch '30 5 * * *' UTC = 11:00 IST; GitHub fallback same time"
+OWN_SCHEDULE = {"instamart_portal": "pg_cron pa-instamart-portal-dispatch '0 6 * * *' UTC = 11:30 IST; "
+                                    "GitHub fallback same time",
+                "ril_portal": RIL_PORTAL_SCHEDULE,
+                "zepto_portal": ADVICE_SCHEDULE}
 # feeds loaded by their own script (Feed.mail = False), not by run.py
 OWN_SCRIPT = {"instamart_portal": "load_portal.py (portal_fetch.py signs in)", "ril_portal": "load_ril_portal.py",
               "zepto_portal": "load_zepto_portal.py"}
@@ -53,7 +60,7 @@ def advice_entry(name: str) -> dict:
         "repo": REPO,
         "script": "run.py" if feed.mail else OWN_SCRIPT.get(name),
         "runs_on": ADVICE_RUNS_ON if feed.mail else OWN_RUNS_ON.get(name),
-        "schedule": ADVICE_SCHEDULE if feed.mail else None,
+        "schedule": ADVICE_SCHEDULE if feed.mail else OWN_SCHEDULE.get(name),
         "target_tables": tables,
         "log_source": f"pa_{name}",
     }

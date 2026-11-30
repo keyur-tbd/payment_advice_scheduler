@@ -219,7 +219,7 @@ def main() -> int:
             "document": "JSON rows: RTV document (MBLNR) x article, return PO, store / DC, quantity, value, our invoice + sale PO",
             "parser": "load_ril_rtv.py row()", "repo": catalog.REPO, "script": "load_ril_rtv.py",
             "runs_on": "GitHub Actions: Reliance SRM portal to Supabase (ril_portal.yml), step 'RTV notes (article details)'",
-            "schedule": "cron '30 5 * * *' UTC = 11:00 IST", "target_tables": [TABLE], "log_source": FEED})
+            "schedule": catalog.RIL_PORTAL_SCHEDULE, "target_tables": [TABLE], "log_source": FEED})
     if failed:
         print(f"FAILED: login(s) not read: {', '.join(failed)}", file=sys.stderr)
         return 1

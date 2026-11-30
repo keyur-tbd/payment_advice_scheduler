@@ -121,6 +121,14 @@ from pa_mail_log where status in ('loaded_round_off','loaded_no_total') group by
 select * from pa_zepto where line_type = 'ROUND_OFF' order by abs(net_amount) desc;   -- any pa_* table
 ```
 
+### When it runs (pg_cron, since 2026-11-30)
+GitHub ran the workflow schedules hours late, so the database starts them: `sql/pg_cron_dispatch.sql` (hand-applied
+as postgres) schedules `app.chain_dispatch()` workflow_dispatch calls from Supabase pg_cron:
+`payment_advice.yml` hourly 09:00-20:00 IST, `ril_portal.yml` 11:00 IST, `instamart_portal.yml` 11:30 IST.
+The workflows' own crons stay on as a fallback. The token is vault secret `github_bc_sync_dispatch` (keyur-tbd
+fine-grained token `supabase-pg-cron-dispatch`; this repo must stay in its repository list with Actions read/write).
+Dispatch results: `app.refresh_chain_dispatch_log` (204 = accepted, 401/403/404 = token).
+
 ## Secrets / local setup
 * `token.json` - Gmail read-only token for accounts@ (`python gmail_auth.py`; signs in once).
   On GitHub: secret `PA_GMAIL_TOKEN_JSON` = contents of token.json.

@@ -2,6 +2,7 @@ name: Reliance SRM portal to Supabase
 
 on:
   schedule:
+    # Fallback only: pg_cron in Supabase dispatches this workflow at 11:00 IST (sql/pg_cron_dispatch.sql).
     # 11:00 IST daily. Signs in to the Reliance SRM portal with each login id (user id + password, no OTP),
     # reads the Statement of Accounts of the last 45 days and loads the payment advice PDFs not loaded yet,
     # then the RTV Returns report (article details) of the same 45 days into public.ril_rtv_lines.

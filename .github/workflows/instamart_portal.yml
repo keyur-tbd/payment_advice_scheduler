@@ -2,6 +2,7 @@ name: Instamart vendor portal to Supabase
 
 on:
   schedule:
+    # Fallback only: pg_cron in Supabase dispatches this workflow at 11:30 IST (sql/pg_cron_dispatch.sql).
     # 11:30 IST daily. Signs in to vendors.zohocreatorportal.in (email + password), exports the
     # Payment Report and Payment adjustment at Invoice level CSVs and reloads the last three months, then
     # replaces the Debit Note Report (instamart_portal_debit_notes) and re-matches it (app.refresh_platform_dn).

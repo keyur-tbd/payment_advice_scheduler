@@ -2,6 +2,8 @@ name: Payment advice to Supabase
 
 on:
   schedule:
+    # Fallback only: pg_cron in Supabase dispatches this workflow hourly 09:00-20:00 IST
+    # (sql/pg_cron_dispatch.sql), because GitHub ran this schedule hours late.
     # 10:00, 15:00 and 20:00 IST. Each run re-lists the last 60 days and skips
     # mails already in pa_mail_log, so a missed run loses nothing.
     - cron: '30 4,9,14 * * *'
