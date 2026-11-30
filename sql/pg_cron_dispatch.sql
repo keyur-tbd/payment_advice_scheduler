@@ -37,6 +37,14 @@ select cron.schedule('pa-ril-portal-dispatch', '30 5 * * *',
 select cron.schedule('pa-instamart-portal-dispatch', '0 6 * * *',
   $$select app.chain_dispatch('keyur-tbd/payment_advice_scheduler', 'instamart_portal.yml')$$);
 
--- a new job can sit unseen by the launcher until its schedule is altered (pg_cron stale job cache, 2026-09-23)
-select cron.alter_job(jobid, schedule := schedule) from cron.job
+-- A new job can sit unseen by the launcher until its schedule CHANGES (pg_cron stale job cache, 2026-09-23).
+-- Re-setting the same schedule is not enough: on 2026-11-30 these jobs missed their 05:30 UTC tick after
+-- alter_job(schedule := schedule). Park each on a dummy schedule, then put the real one back.
+select cron.alter_job(jobid, schedule := '59 23 31 12 *') from cron.job
  where jobname in ('pa-advice-dispatch', 'pa-ril-portal-dispatch', 'pa-instamart-portal-dispatch');
+select cron.alter_job(jobid, schedule := case jobname when 'pa-advice-dispatch' then '30 3-14 * * *'
+                                                      when 'pa-ril-portal-dispatch' then '30 5 * * *'
+                                                      else '0 6 * * *' end)
+  from cron.job
+ where jobname in ('pa-advice-dispatch', 'pa-ril-portal-dispatch', 'pa-instamart-portal-dispatch');
+-- then check cron.job_run_details at the first tick: a job that never starts leaves no row at all
