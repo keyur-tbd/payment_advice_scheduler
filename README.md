@@ -42,6 +42,7 @@ Data FY26-27 with RTV/DN Tracker".
 | `ril_portal` | **not mail**: Payment Advice PDFs from the Reliance SRM portal (retsrm.ril.com sign-in, user id + password, no OTP; same PDF as the `ril_rr` mails), fetched daily by `ril_portal.yml` (`load_ril_portal.py`) for every `RELIANCE_SRM_USER_<n>` login | `pa_reliance`; priority 15, below the mailed `ril_rr` (20), above `axis` (10) |
 | `kotak_more` | **payments@** inbox: CMSAlerts@kotak.bank.in 'Credit Intimation', PAY_PAID_*.pdf | `pa_more_retail` (More Retail C00049; Feb 2025 - 25 Aug 2026, then HSBC: `more_hsbc`) |
 | `more_hsbc` | **payments@** inbox: docs@more.in 'Payment Advice - HSBCN... - MIMANSA INDUSTRIES', payment_advice_MORE*.pdf (Jun 2026: an extension-less .xlsx) + invoice_debitnote_breakup_MORE*.xlsx (Sep 2026 on) | `pa_more_retail` (C00049; since 29 Jun 2026); invoices net of TDS, DMQ shortage notes as GDN lines. docs@more.in's 'Standard Invoice Settlement' workbooks (adjustments only, no cash) are not read |
+| `first_club` | First Club team inbox (mailbox key `firstclub`): First Club's AP payables report, *-payment advice.xlsx / *-Ledger.xlsx sent on request (sheet FC / Ledger / Fc Ledger: one row per invoice with UTR, Paid Date, Paid Amt; header spellings vary) | `pa_first_club` (FirstClub Technology C00490; one advice per UTR, total = sum of Paid Amt; payments from Dec 2025). No mail per payment: the report comes only when accounts asks |
 
 The same payment can arrive twice (RBML via HDFC + RIL Treasury; Reliance Retail via RR + Axis).
 Inside a table the advice is keyed by `advice_ref`; the higher-priority feed's copy wins
@@ -145,6 +146,8 @@ Dispatch results: `app.refresh_chain_dispatch_log` (204 = accepted, 401/403/404 
 The `instamart` feed reads a second mailbox: secret `PA_GMAIL_TOKEN_JSON_INSTAMART` (locally `PA_GMAIL_TOKEN_FILE_INSTAMART=<path to token>`). Without it that feed is skipped and the rest run.
 
 Since 2026-11-19 two more mailboxes: `blinkit` reads kolwarehouse@ (secret `PA_GMAIL_TOKEN_JSON_KOLWAREHOUSE`), `kotak_more` reads payments@ (secret `PA_GMAIL_TOKEN_JSON_PAYMENTS`). Sign in once with `python gmail_auth.py kolwarehouse` / `python gmail_auth.py payments` (writes token_<mailbox>.json, git-ignored); locally set `PA_GMAIL_TOKEN_FILE_<MAILBOX>` to that file.
+
+Since 2026-12-02 `first_club` reads the First Club team inbox (secret `PA_GMAIL_TOKEN_JSON_FIRSTCLUB`; sign in with `python gmail_auth.py firstclub`).
 More Retail's own 'Standard Invoice Settlement' workbooks (docs@more.in to payments@) are NOT payments: they list the GDN / TDS More books against each invoice when it books it, weeks before paying; none equals a receipt (checked 2026-11-19).
 
 ## Reliance SRM portal

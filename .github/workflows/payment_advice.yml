@@ -39,6 +39,7 @@ jobs:
           PA_GMAIL_TOKEN_JSON_INSTAMART: ${{ secrets.PA_GMAIL_TOKEN_JSON_INSTAMART }}
           PA_GMAIL_TOKEN_JSON_KOLWAREHOUSE: ${{ secrets.PA_GMAIL_TOKEN_JSON_KOLWAREHOUSE }}   # Blinkit (sap@zomato.com)
           PA_GMAIL_TOKEN_JSON_PAYMENTS: ${{ secrets.PA_GMAIL_TOKEN_JSON_PAYMENTS }}           # More Retail (Kotak CMS)
+          PA_GMAIL_TOKEN_JSON_FIRSTCLUB: ${{ secrets.PA_GMAIL_TOKEN_JSON_FIRSTCLUB }}         # First Club payables report
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           PA_PDF_PASSWORDS: ${{ secrets.PA_PDF_PASSWORDS }}
         run: |

@@ -72,6 +72,8 @@ CUSTOMERS: Dict[str, Customer] = {
     # added 2026-11-19: advices that never reach accounts@ (user: Blinkit -> kolwarehouse@, More Retail -> payments@)
     "blinkit":        Customer("pa_blinkit",        ("C00524",), "Blink Commerce (Blinkit; sap@zomato.com to kolwarehouse@)"),
     "more_retail":    Customer("pa_more_retail",    ("C00049",), "More Retail (Kotak CMS, then HSBC from docs@more.in; both to payments@)"),
+    # added 2026-12-02: no advice per payment; First Club's AP payables report (xlsx, on request), own team inbox
+    "first_club":     Customer("pa_first_club",     ("C00490",), "FirstClub Technology (AP payables report)"),
 }
 
 
@@ -159,6 +161,9 @@ FEEDS: Dict[str, Feed] = {
     "more_hsbc": Feed(   # More Retail via HSBC since 29 Jun 2026 (Kotak stopped 25 Aug): docs@more.in to payments@,
         "from:docs@more.in subject:\"Payment Advice\" has:attachment",   # PDF + invoice / debit-note breakup xlsx
         "more_hsbc", mailbox="payments"),
+    "first_club": Feed(  # FirstClub Technology: its payables report (sheet FC, one row per invoice with UTR) sent on
+        "from:firstclub.co.in has:attachment filename:xlsx", "first_club",   # request to its team inbox; ledger and
+        mailbox="firstclub"),                                                # outstanding replies are skipped
 }
 
 MAIL_FEEDS = [k for k, f in FEEDS.items() if f.mail]
