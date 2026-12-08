@@ -454,7 +454,8 @@ def log_run(conn, feed: str, started: dt.datetime, ended: dt.datetime, counts: D
              f"{int(secs // 60)}m {int(secs % 60)}s",
              sum(counts.get(k, 0) for k in LOADED), sum(counts.values()), failed,
              counts.get("skipped", 0) + counts.get("duplicate", 0),
-             "Success" if failed == 0 else "Partial", json.dumps({"counts": counts, **details})))
+             "Success" if failed == 0 and not details.get("error") else "Partial",
+             json.dumps({"counts": counts, **details})))
     conn.commit()
     # the feed describes itself in Birbal's pipeline catalog (Master board), so a new feed appears there on its own
     import catalog

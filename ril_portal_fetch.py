@@ -16,7 +16,10 @@ The PDF is the one RR.Paymentadvice@ril.com mails (parsers/ril_rr.py reads it), 
 that never reach a mailbox. We hold several login ids (each sees its own vendor codes): RELIANCE_SRM_USER_1 /
 RELIANCE_SRM_PASSWORD_1, RELIANCE_SRM_USER_2 / ..._2, and so on.
 
-A refused password is never tried again in the same run: SAP locks a user after a few wrong attempts.
+A refused password is never tried again, in this run or any later one: SAP locks a user after a few wrong
+attempts. The refusal is kept in app.portal_login_blocks (sql/portal_login_blocks.sql) with a fingerprint of
+the refused password; every later sign-in for that login stops before contacting the portal until the stored
+password changes (RELIANCE_SRM_PASSWORD_<n> secret / .env), or `--clear-block <login>` after an unlock.
 """
 
 from __future__ import annotations
@@ -45,9 +48,15 @@ class PortalError(RuntimeError):
     pass
 
 
+BLOCK_PORTAL = "ril_srm"
+_env_file = ""
+
+
 def logins(env_file: str = "") -> List[Tuple[str, str]]:
     """[(user id, password)] from RELIANCE_SRM_USER_<n> / RELIANCE_SRM_PASSWORD_<n>, n = 1, 2, ..."""
     import db
+    global _env_file
+    _env_file = env_file
     db._load_env_file(env_file)
     out, n = [], 1
     while os.environ.get(f"RELIANCE_SRM_USER_{n}", "").strip():
@@ -72,12 +81,96 @@ def _hidden(form: str) -> Dict[str, str]:
     return out
 
 
+def _fingerprint(user: str, password: str) -> str:
+    """Tells 'the same refused password' from 'a new one' without storing it (slow hash, salted per login)."""
+    import hashlib
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), f"{BLOCK_PORTAL}:{user}".encode(), 300_000)[:12].hex()
+
+
+def _block_db():
+    """A connection for the login-block table, or None (then sign-in goes ahead as before the guard existed)."""
+    try:
+        import db
+        return db.connect(_env_file or None)
+    except Exception as exc:   # noqa: BLE001
+        print(f"WARNING: login-block table not reachable ({type(exc).__name__}); signing in unguarded", file=sys.stderr)
+        return None
+
+
+def _check_block(user: str, password: str) -> None:
+    """Raise if this login's current password was refused before; drop the block if the password has changed."""
+    conn = _block_db()
+    if conn is None:
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("select fingerprint, refused_at, message from app.portal_login_blocks "
+                        "where portal = %s and login = %s", (BLOCK_PORTAL, user))
+            row = cur.fetchone()
+            if not row:
+                return
+            if row[0] != _fingerprint(user, password):
+                cur.execute("delete from app.portal_login_blocks where portal = %s and login = %s", (BLOCK_PORTAL, user))
+                conn.commit()
+                print(f"{user}: password changed since the refusal on {row[1]:%Y-%m-%d}; trying it once")
+                return
+            cur.execute("update app.portal_login_blocks set skips = skips + 1, last_skip_at = now() "
+                        "where portal = %s and login = %s", (BLOCK_PORTAL, user))
+            conn.commit()
+        raise PortalError(f"{user}: blocked, not tried - the portal refused this password on {row[1]:%Y-%m-%d} "
+                          f"({row[2] or 'no message'}). Reset it, then update the stored password; the block clears "
+                          f"itself when it changes")
+    finally:
+        conn.close()
+
+
+def _record_block(user: str, password: str, message: str) -> None:
+    conn = _block_db()
+    if conn is None:
+        return
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""insert into app.portal_login_blocks (portal, login, fingerprint, message)
+                           values (%s, %s, %s, %s)
+                           on conflict (portal, login) do update set fingerprint = excluded.fingerprint,
+                             refused_at = now(), message = excluded.message, skips = 0, last_skip_at = null""",
+                        (BLOCK_PORTAL, user, _fingerprint(user, password), message[:300]))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def clear_block(user: str) -> bool:
+    conn = _block_db()
+    if conn is None:
+        return False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("delete from app.portal_login_blocks where portal = %s and login = %s", (BLOCK_PORTAL, user))
+            n = cur.rowcount
+        conn.commit()
+        return bool(n)
+    finally:
+        conn.close()
+
+
+def _refusal_text(page: str) -> str:
+    """SAP's own reason on the refused sign-in page, e.g. 'Password logon no longer possible - too many failed attempts'."""
+    txt = re.sub(r"<script.*?</script>|<style.*?</style>", " ", page, flags=re.S | re.I)
+    txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", txt)))
+    txt = re.sub(r"Supplier Relationship (Management|Portal)|Data is loading", " ", txt)   # page chrome
+    m = re.search(r"([^.!]*?(password|locked|attempt|expired|incorrect|not valid|invalid)[^.!]*?)"
+                  r"(?= Log On| Change Password| Forgot|[.!]|$)", txt, re.I)
+    return m.group(1).strip()[-200:] if m else "no reason shown"
+
+
 class Portal:
     """One signed-in login id."""
 
     def __init__(self, user: str, password: str, timeout: int = 300):
         import requests
         self.user, self.timeout = user, timeout
+        _check_block(user, password)            # a password the portal refused before is never sent again
         self.http = requests.Session()
         self.http.headers["User-Agent"] = UA
         self.vendor_name = ""
@@ -94,7 +187,9 @@ class Portal:
         if 'name="sap-password"' in r.text or "SoaOpenSrcClick" not in r.text:
             if re.search(r"captcha|one.?time|otp", r.text, re.I) and 'name="sap-password"' not in r.text:
                 raise PortalError(f"{self.user}: the portal asked for more than the password; sign in by hand once")
-            raise PortalError(f"{self.user}: sign-in refused (wrong or expired password?); not retried")
+            reason = _refusal_text(r.text)
+            _record_block(self.user, password, reason)
+            raise PortalError(f"{self.user}: sign-in refused ({reason}); blocked until the stored password changes")
         # 'Statement of Accounts' on the dashboard: myform with the event, answered by a redirect to the report app
         r = self.http.post(r.url, data={"OnInputProcessing": "SoaOpenSrcClick", "parameter": "", "pagelink": "",
                                         "AbacFlag": "X", "AcceptAbacFlag": "", "ActionFlag": "", "FromNavBar": "",
@@ -217,7 +312,13 @@ def main() -> int:
     ap.add_argument("--until", type=dt.date.fromisoformat, default=None)
     ap.add_argument("--list-only", action="store_true", help="print the payment documents, download nothing")
     ap.add_argument("--env-file", default=os.environ.get("PA_ENV_FILE", ""))
+    ap.add_argument("--clear-block", metavar="LOGIN",
+                    help="forget a refusal for LOGIN (only after the portal account was unlocked with the same password)")
     args = ap.parse_args()
+    if args.clear_block:
+        logins(args.env_file)
+        print("cleared" if clear_block(args.clear_block) else "no block for that login")
+        return 0
     os.makedirs(args.out, exist_ok=True)
     have = lambda name: args.list_only or os.path.exists(os.path.join(args.out, name))
     n = 0
