@@ -71,6 +71,14 @@ def _login(page, email: str, password: str) -> None:
             f = next((f for f in page.frames if "/signin" in f.url or "/accounts/" in f.url), None)
             if not f:
                 continue
+            # 'You're nearing your concurrent session limit' (Zoho counts every sign-in that never signed out;
+            # 50 max). Its 'Skip for now' is a link, not a button. _logout() keeps the count from growing.
+            if "sessions-reminder" in f.url:
+                skip = _visible(f, "a.remind_me_later")
+                if skip:
+                    print("Zoho session-limit reminder: skipping (sign out runs at the end)", file=sys.stderr)
+                    skip.click()
+                continue
             for sel in ("#captcha", "#verifycaptcha", "#otp", "#mfa_otp", "#mfa_totp", "#emailverify", "#backupcode"):
                 if _visible(f, sel):
                     raise PortalError(f"Zoho asked for more than the password ({sel.lstrip('#')}); sign in by hand once")
@@ -84,6 +92,25 @@ def _login(page, email: str, password: str) -> None:
         except PlaywrightError:
             continue    # the page or sign-in frame navigated away once the password was accepted; look again
     raise PortalError("signed-in portal never appeared")
+
+
+def _logout(page) -> bool:
+    """Sign out (account menu -> Sign out). Every run starts a fresh browser, so a run that only closes it leaves
+    a live Zoho session behind; 40-odd of those put up the session-limit page that stalled the feed in Dec 2026."""
+    try:
+        if not page.query_selector("#portalLogout"):
+            return False                     # never got signed in
+        if not page.is_visible("#portalLogout"):
+            page.click("#zc-account-settings-profile-elem", timeout=10_000)
+        page.click("#portalLogout", timeout=10_000)
+        for _ in range(60):
+            page.wait_for_timeout(500)
+            if not page.query_selector('a[href="#Payment_Report1"]'):
+                print("signed out")
+                return True
+    except Exception as e:                   # noqa: BLE001 - sign-out is best effort, never fails the run
+        print(f"sign out failed: {e}", file=sys.stderr)
+    return False
 
 
 # The table's own Export button: the one sharing a toolbar with the table's visible Sort button. A view
@@ -174,6 +201,7 @@ def fetch(out_dir: str, email: str, password: str, headed: bool = False, reports
                 pass
             raise
         finally:
+            _logout(page)
             browser.close()
     return paths
 
