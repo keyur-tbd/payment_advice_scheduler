@@ -70,6 +70,7 @@ jobs:
           if [ -n "${{ github.event.inputs.since }}" ]; then args="$args --since ${{ github.event.inputs.since }}"; fi
           python load_more_gdn.py $args
       - name: Zepto portal PDFs (Drive)
+        if: always()             # the Drive files do not depend on the mailboxes
         # The accounts team saves the day's Payment Advice PDFs from brands.zepto.co.in (OTP login) into
         # Drive "Zepto Payment Advices (portal PDFs)" (owner instamart@, accounts@ edits, birbal@ reads).
         # Each file is read once; a re-run skips it.
