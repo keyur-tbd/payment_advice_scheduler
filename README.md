@@ -145,6 +145,8 @@ Dispatch results: `app.refresh_chain_dispatch_log` (204 = accepted, 401/403/404 
 
 The `instamart` feed reads a second mailbox: secret `PA_GMAIL_TOKEN_JSON_INSTAMART` (locally `PA_GMAIL_TOKEN_FILE_INSTAMART=<path to token>`). Without it that feed is skipped and the rest run.
 
+When Google refuses a mailbox's token (expired or revoked), only that mailbox's feeds are skipped; the run still ends red and names the secret to renew. Sign in again with `gmail_auth.py` and update that secret; the next run picks up the missed mails (60-day window).
+
 Since 2026-11-19 two more mailboxes: `blinkit` reads kolwarehouse@ (secret `PA_GMAIL_TOKEN_JSON_KOLWAREHOUSE`), `kotak_more` reads payments@ (secret `PA_GMAIL_TOKEN_JSON_PAYMENTS`). Sign in once with `python gmail_auth.py kolwarehouse` / `python gmail_auth.py payments` (writes token_<mailbox>.json, git-ignored); locally set `PA_GMAIL_TOKEN_FILE_<MAILBOX>` to that file.
 
 Since 2026-12-02 `first_club` reads the First Club team inbox (secret `PA_GMAIL_TOKEN_JSON_FIRSTCLUB`; sign in with `python gmail_auth.py firstclub`).

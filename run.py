@@ -27,6 +27,8 @@ from collections import Counter, defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from google.auth.exceptions import GoogleAuthError  # noqa: E402
+
 from feeds import CUSTOMERS, FEEDS, MAIL_FEEDS  # noqa: E402
 from pa_common import Skip, advice_dict, gmail_service, iter_mails, to_jsonable  # noqa: E402
 
@@ -166,6 +168,7 @@ def main() -> int:
         import db
         refs = db.RefIndex(conn)      # one index for the run: ril_rr and axis share pa_reliance
     total = Counter()
+    not_signed_in = {}                # mailbox -> (error, feeds not read) because its sign-in failed
     for name in args.feeds:
         box = FEEDS[name].mailbox
         if box not in services:
@@ -174,7 +177,14 @@ def main() -> int:
             except RuntimeError as exc:          # mailbox token not configured: the other feeds still run
                 services[box] = None
                 print(f"\n[{name}] not run: {exc}")
+            except (GoogleAuthError, ValueError) as exc:   # token expired, revoked or unreadable: same, but the run fails
+                services[box] = None
+                not_signed_in[box] = (type(exc).__name__, [])
+                log.debug("sign-in failed", exc_info=True)
+                print(f"\n[{name}] sign-in failed: {type(exc).__name__}")
         if services[box] is None:
+            if box in not_signed_in:
+                not_signed_in[box][1].append(name)
             continue
         total += run_feed(name, services[box], conn, after, args, refs)
     if conn is not None and services.get("instamart") is not None and \
@@ -184,7 +194,11 @@ def main() -> int:
               f"under another advice ref: dropped")
     failed = sum(total[k] for k in ("mismatch", "no_total", "no_lines", "error"))
     print(f"\nTOTAL " + "  ".join(f"{k}={v}" for k, v in sorted(total.items())))
-    return 1 if failed and not args.dry_run else 0
+    for box, (error, feeds) in not_signed_in.items():
+        secret = "PA_GMAIL_TOKEN_JSON" + ("" if box == "accounts" else f"_{box.upper()}")
+        print(f"::error::Gmail sign-in failed ({error}) for {secret}; feeds not read: {', '.join(feeds)}. "
+              f"If the token expired or was revoked, renew it (README, Secrets / local setup).")
+    return 1 if not_signed_in or (failed and not args.dry_run) else 0
 
 
 if __name__ == "__main__":
