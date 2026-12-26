@@ -16,6 +16,9 @@ Two layouts of the Net Amount column:
   * 2023-24: per line (Amount = invoice value, Net = what this payment settles of it);
   * 2025 on: the payment total repeated on every row, and Amount is the signed line (RDN = Flipkart's
     return debit note, negative).
+Taj SATS (since Dec 2026, masked 'T*J S**S A*R CAT****G L*D') has its own columns; Amount is what it pays of the invoice:
+    Document Number Amount Date Reference Type Reference
+    27MUM00001 INR 1000.00 01/12/2026 20.00 0.00 27MUM00001       the 20.00 is unexplained, kept in extra
 """
 
 from __future__ import annotations
@@ -31,7 +34,9 @@ NARR_RE = re.compile(r"^(\d{8})-([^-]*)-(.+)$")
 OUR_INVOICE = re.compile(r"^\d{2}[A-Z]{3,6}-?\d{3,}$")
 PAYERS = (                                        # masked remitter name -> customer key
     (re.compile(r"FKI$|^FLI\*+T IN\*+A"), "flipkart"),
+    (re.compile(r"^T[A*]+J S[A*]+[TS]*S A[I*]+R CAT"), "taj_sats"),
 )
+TAJ_ROW_RE = re.compile(r"^(\S+)\s+INR\s+(" + _N + r")\s+(\d{2}/\d{2}/\d{4})\s+(" + _N + r")\s+(" + _N + r")\s+(\S+)$")
 ZEPTO = re.compile(r"^(ZE\*+O|KIRA\*+T)")
 
 
@@ -58,6 +63,14 @@ def parse_text(text: str, source_file: str) -> Advice:
                  source_file=source_file,
                  extra={k: v for k, v in {"customer_reference": find(r"Customer reference:\s*(\S+)"),
                                           "instruction_reference": find(r"Instruction reference:\s*(\S+)")}.items() if v})
+
+    if customer == "taj_sats":
+        for m in filter(None, (TAJ_ROW_RE.match(l.strip()) for l in text.splitlines())):
+            inv, amount = our_invoice_no(m.group(6)) or our_invoice_no(m.group(1)), num(m.group(2))
+            adv.lines.append(Line(invoice_no=inv, invoice_date=date(m.group(3)), doc_ref=m.group(1),
+                                  line_type="INVOICE" if inv else "OTHER", gross_amount=amount, net_amount=amount,
+                                  extra={"reference_type": m.group(4), "reference_type_2": m.group(5)}))
+        return adv
 
     rows, cur, in_table = [], None, False
     for s in (l.strip() for l in text.splitlines()):   # every page repeats the 'Document Number' header

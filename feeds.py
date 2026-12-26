@@ -65,6 +65,7 @@ CUSTOMERS: Dict[str, Customer] = {
                                "Swiggy Instamart payers (Cloudstore, Cloudkart, Jupiter Kart, PJTJ, Moksh, Aariga, Setron)"),
     # added 2026-11-16 after an inbox sweep found advice senders no feed read
     "flipkart":       Customer("pa_flipkart",       ("C00048",), "Flipkart India (HSBC advices)"),
+    "taj_sats":       Customer("pa_taj_sats",       ("C00146",), "Taj SATS Air Catering (HSBC advices)"),
     "shri_balaji":    Customer("pa_shri_balaji",    ("C00509",), "Shri Balaji Fruits (Zoho Inventory)"),
     "benzer":         Customer("pa_benzer",         ("C00113",), "Benzer Department Store (Tally voucher)"),
     "compass":        Customer("pa_compass",        ("C00459",), "Compass India Food Services (J.P. Morgan advices)"),

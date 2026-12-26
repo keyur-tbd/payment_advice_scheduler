@@ -21,6 +21,9 @@ Adjustment Details (price variance per invoice, deducted):
     27KOL-02958 Oct 10, 2026 2,304.54 Variance
 'Other Adjustment 2' (a rupee or two of rounding, deducted). Three July advices also print 'Advance Adjusted' /
 'Advance Paid' (Blinkit's running advance account; their Final Amount is meaningless) -> kept in extra only.
+A variance on an invoice this advice does not bill is an earlier hold paid BACK, though it prints like a deduction
+and Final Amount subtracts it. On 22 Dec 2026 'Advance Paid' was cash on top of the lines. settle() applies either
+only when that makes the lines add up to the UTR amount (checked on all 571 advices to 24 Dec 2026).
 Footer: 'Final Amount 1,238,433.59' = Net Payable less deductions; the UTR amount sits within a rupee of it.
 """
 
@@ -39,6 +42,32 @@ CN_OLD_RE = re.compile(r"^(.+?)\s+" + _D + r"\s+(?:(.*?)\s+)?(" + _N + r")\s*$")
 ADJ_RE = re.compile(r"^(\S+)\s+" + _D + r"\s+(" + _N + r")\s*(.*)$")
 UTR_RE = re.compile(r"^([A-Z0-9]{10,30})\s+(" + _N + r")\s*$")
 OUR_INVOICE = re.compile(r"^\d{2}[A-Z]{3}-\d+")
+
+
+def settle(adv: Advice) -> None:
+    """Lines off the UTR amount: count variances on invoices not billed here as paid back, and / or the
+    advance as cash received, whichever makes them add up. Neither does: leave the lines as printed."""
+    def gap() -> float:
+        return round(adv.payment_amount - sum(l.net_amount or 0 for l in adv.lines), 2)
+
+    if not adv.lines or abs(gap()) <= 1:
+        return
+    billed = {l.invoice_no for l in adv.lines if l.line_type == "INVOICE"}
+    back = [l for l in adv.lines if l.line_type == "DEDUCTION" and l.description == "Variance"
+            and l.invoice_no not in billed]
+    refund = round(2 * sum(l.deduction_amount or 0 for l in back), 2)
+    advance = adv.extra.get("advance_paid") or 0
+    for use_refund, use_advance in ((True, False), (False, True), (True, True)):
+        if (use_refund and not refund) or (use_advance and not advance):
+            continue
+        if abs(gap() - refund * use_refund - advance * use_advance) > 1:
+            continue
+        if use_refund:
+            for l in back:
+                l.description, l.net_amount, l.deduction_amount = "Variance paid back", l.deduction_amount, None
+        if use_advance:
+            adv.lines.append(Line(line_type="OTHER", description="Advance Paid", net_amount=advance))
+        return
 
 
 def parse_text(text: str, source_file: str) -> Advice:
@@ -127,6 +156,7 @@ def parse_text(text: str, source_file: str) -> Advice:
     adv.payment_amount = round(sum(a or 0 for _, a in utrs), 2)
     if len(utrs) > 1:
         adv.extra["utrs"] = [{"utr": u, "amount": a} for u, a in utrs]
+    settle(adv)
     return adv
 
 
