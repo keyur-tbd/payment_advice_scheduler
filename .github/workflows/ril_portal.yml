@@ -2,7 +2,8 @@ name: Reliance SRM portal to Supabase
 
 on:
   schedule:
-    # Fallback only: pg_cron in Supabase dispatches this workflow at 11:00 IST (sql/pg_cron_dispatch.sql).
+    # Fallback only: pg_cron in Supabase dispatches this workflow at 11:00 IST (sql/pg_cron_dispatch.sql). GitHub starts
+    # this one hours later; it stops at the first step when the 11:00 run succeeded, so the portal sees fewer sign-ins.
     # 11:00 IST daily. Signs in to the Reliance SRM portal with each login id (user id + password, no OTP),
     # reads the Statement of Accounts of the last 45 days and loads the payment advice PDFs not loaded yet,
     # then the RTV Returns report (article details) of the same 45 days into public.ril_rtv_lines.
@@ -18,18 +19,38 @@ concurrency:
   group: payment-advice        # never alongside the mail feeds: both write pa_reliance
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: read                # the fallback looks up whether today's run succeeded
+
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Is the fallback needed
+        id: due
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A started run that succeeded since the latest 05:00 UTC did today's work. No answer from GitHub = read the portal.
+        run: |
+          since="$(date -u -d '5 hours ago' +%F)T05:00:00Z"
+          ok=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ril_portal.yml/runs" -f event=workflow_dispatch \
+                 -f status=success -f created=">=$since" --jq .total_count) || ok=0
+          echo "successful runs since $since: $ok"
+          if [ "$ok" -gt 0 ]; then echo "skip=yes" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.due.outputs.skip != 'yes'
       - uses: actions/setup-python@v5
+        if: steps.due.outputs.skip != 'yes'
         with:
           python-version: '3.12'
           cache: 'pip'
       - run: pip install -r requirements.txt
+        if: steps.due.outputs.skip != 'yes'
       - name: Fetch and load
+        if: steps.due.outputs.skip != 'yes'
         env:
           RELIANCE_SRM_USER_1: ${{ secrets.RELIANCE_SRM_USER_1 }}
           RELIANCE_SRM_PASSWORD_1: ${{ secrets.RELIANCE_SRM_PASSWORD_1 }}
@@ -42,7 +63,7 @@ jobs:
           if [ -n "${{ github.event.inputs.since }}" ]; then args="$args --since ${{ github.event.inputs.since }}"; fi
           python load_ril_portal.py $args
       - name: RTV notes (article details)
-        if: always()             # the RTV report does not depend on the advices
+        if: always() && steps.due.outputs.skip != 'yes'             # the RTV report does not depend on the advices
         env:
           RELIANCE_SRM_USER_1: ${{ secrets.RELIANCE_SRM_USER_1 }}
           RELIANCE_SRM_PASSWORD_1: ${{ secrets.RELIANCE_SRM_PASSWORD_1 }}

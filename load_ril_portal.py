@@ -42,10 +42,11 @@ def local_files(folder: str):
             yield os.path.basename(path), dt.datetime.fromtimestamp(os.path.getmtime(path), dt.timezone.utc), fh.read(), {}
 
 
-def portal_files(env_file: str, since: dt.date, until, done: set, counts: Counter):
+def portal_files(env_file: str, since: dt.date, until, done: set, counts: Counter, outcomes: dict):
     import ril_portal_fetch as rpf
     now = dt.datetime.now(dt.timezone.utc)
-    for user, p, pdf in rpf.fetch(rpf.logins(env_file), since, until, skip=lambda name: PREFIX + name in done):
+    for user, p, pdf in rpf.fetch(rpf.logins(env_file), since, until, skip=lambda name: PREFIX + name in done,
+                                outcomes=outcomes):
         name = rpf.file_name(p)
         if PREFIX + name in done:
             counts["already_loaded"] += 1
@@ -79,7 +80,8 @@ def main() -> int:
     started = dt.datetime.now(dt.timezone.utc)
     counts: Counter = Counter()
     failure = None
-    items = local_files(args.dir) if args.dir else portal_files(args.env_file, since, args.until, done, counts)
+    outcomes: dict = {}          # how each login fared, for Birbal's Portal logins page
+    items = local_files(args.dir) if args.dir else portal_files(args.env_file, since, args.until, done, counts, outcomes)
     try:
         for name, stamp, data, extra in items:
             mail = Mail(id=PREFIX + name, thread_id="", date=stamp, sender="srm-rrscm.ril.com",
@@ -110,7 +112,8 @@ def main() -> int:
         failure = exc
     if conn is not None:
         db.log_run(conn, FEED, started, dt.datetime.now(dt.timezone.utc), dict(counts),
-                   {"source": args.dir or "portal", "since": str(since), **({"error": str(failure)} if failure else {})})
+                   {"source": args.dir or "portal", "since": str(since), **({"logins": outcomes} if outcomes else {}),
+                    **({"error": str(failure)} if failure else {})})
     print("TOTAL " + "  ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     if failure:
         print(f"FAILED: {failure}", file=sys.stderr)

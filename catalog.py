@@ -19,7 +19,8 @@ ADVICE_RUNS_ON = "GitHub Actions: Payment advice to Supabase (payment_advice.yml
 # Started by pg_cron in Supabase (sql/pg_cron_dispatch.sql); the workflows' own GitHub crons are only a fallback.
 ADVICE_SCHEDULE = ("pg_cron pa-advice-dispatch '30 3-14 * * *' UTC = hourly 09:00-20:00 IST (workflow_dispatch); "
                    "GitHub fallback '30 4,9,14 * * *' UTC")
-RIL_PORTAL_SCHEDULE = "pg_cron pa-ril-portal-dispatch '30 5 * * *' UTC = 11:00 IST; GitHub fallback same time"
+RIL_PORTAL_SCHEDULE = ("pg_cron pa-ril-portal-dispatch '30 5 * * *' UTC = 11:00 IST; "
+                       "GitHub fallback only when that run did not succeed")
 OWN_SCHEDULE = {"instamart_portal": "pg_cron pa-instamart-portal-dispatch '0 6 * * *' UTC = 11:30 IST; "
                                     "GitHub fallback same time",
                 "ril_portal": RIL_PORTAL_SCHEDULE,

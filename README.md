@@ -126,7 +126,7 @@ select * from pa_zepto where line_type = 'ROUND_OFF' order by abs(net_amount) de
 GitHub ran the workflow schedules hours late, so the database starts them: `sql/pg_cron_dispatch.sql` (hand-applied
 as postgres) schedules `app.chain_dispatch()` workflow_dispatch calls from Supabase pg_cron:
 `payment_advice.yml` hourly 09:00-20:00 IST, `ril_portal.yml` 11:00 IST, `instamart_portal.yml` 11:30 IST.
-The workflows' own crons stay on as a fallback. The token is vault secret `github_bc_sync_dispatch` (keyur-tbd
+The workflows' own crons stay on as a fallback; `ril_portal.yml`'s stops at once when the 11:00 run succeeded. The token is vault secret `github_bc_sync_dispatch` (keyur-tbd
 fine-grained token `supabase-pg-cron-dispatch`; this repo must stay in its repository list with Actions read/write).
 Dispatch results: `app.refresh_chain_dispatch_log` (204 = accepted, 401/403/404 = token).
 
@@ -167,7 +167,10 @@ Statement of Accounts hand-over to srm-rrscm.ril.com, whose JSON API gives the s
 Logins: secrets `RELIANCE_SRM_USER_1` / `RELIANCE_SRM_PASSWORD_1`, `..._2` (add `_3` and so on, plus the workflow
 env lines, for another login). Each PDF is one pseudo-mail `rilportal-<company><document><fiscal year>.PDF`, downloaded
 once. A refused password is not retried (SAP locks the user after a few misses): the run fails, the other login still
-loads. A payment the portal lists without a PDF prints `no PDF yet` and is asked for again on the next run.
+loads. An error or maintenance page after the sign-in is not a refusal and blocks nothing. The report calls are tried
+three times on 502/503/504 or a dropped connection. Each run row in `workflow_logs` keeps `details->'logins'`:
+`{login: {signed_in, refused, error}}`, which Birbal's Portal logins page reads to tell a password problem from a portal
+problem. A payment the portal lists without a PDF prints `no PDF yet` and is asked for again on the next run.
 
 ### RTV notes (`load_ril_rtv.py` -> `public.ril_rtv_lines`)
 
@@ -176,7 +179,8 @@ The same sign-in also reads the portal's **RTV Returns** report (srm-rrscm.ril.c
 PRN_Document_No) x article line, with the return PO (`EBELN`), the returning store / DC (`WERKS`), quantity, value,
 and OUR invoice no. (`XBLNR`) + sale PO (`REF_PO`) the goods came on. API: `POST /srm/rdl/api/v1/report/rtv/fetch
 {fromDate, toDate (YYYY-MM-DD), rtvNumbers: [], year, action}` -> `param.T_ITEM`; messageCode 7 = no rows. A month
-takes ~50 s on the portal's side, so it is read a calendar month per call. Dates come as UTC timestamps of IST
+takes ~50 s on the portal's side, so it is read a calendar month per call; a month that fails turns the run red but the
+other months still load. Dates come as UTC timestamps of IST
 midnight (`2026-10-04T18:30Z` = 5 Oct). Only login 1 (RR10247416) has RTVs; the HO login returns none.
 
     python load_ril_rtv.py --setup                     # create the table (once)

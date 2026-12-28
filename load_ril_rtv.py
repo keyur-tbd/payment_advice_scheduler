@@ -128,23 +128,28 @@ def row(r: dict, login: str) -> tuple:
 
 
 def fetch(env_file: str, since: dt.date, until: dt.date):
-    """[(login, row dict)] from every login id; a failing login is reported after the others are read."""
+    """([(login, row dict)], {login: outcome}) from every login id. A login or a month that fails does not lose the
+    others: what was read is returned, and the login's outcome carries the error."""
     import ril_portal_fetch as rpf
-    out, failed, seen = [], [], set()
+    out, outcomes, seen = [], {}, set()
     for user, password in rpf.logins(env_file):
+        portal, problems = None, []
         try:
             portal = rpf.Portal(user, password)
-            rows = portal.rtv(since, until)
+            rows = portal.rtv(since, until, problems=problems)
             print(f"{user} ({portal.vendor_name}): {len(rows)} RTV article line(s) {since}..{until}")
             for r in rows:
                 key = (r.get("MBLNR"), r.get("MJAHR"), r.get("ZEILE"))
                 if key not in seen:          # two logins can see one vendor code
                     seen.add(key)
                     out.append((user, r))
+            if problems:
+                raise rpf.PortalError("; ".join(problems))
+            outcomes[user] = rpf.outcome(user)
         except Exception as exc:   # noqa: BLE001 - one login failing must not lose the other
             print(f"ERROR {user}: {type(exc).__name__}: {exc}", file=sys.stderr)
-            failed.append(user)
-    return out, failed
+            outcomes[user] = rpf.outcome(user, exc, rpf.took_password(portal, exc))
+    return out, outcomes
 
 
 def upsert(conn, rows: list) -> Counter:
@@ -183,7 +188,8 @@ def main() -> int:
     since = args.since or dt.date.today() - dt.timedelta(days=45)
     until = args.until or dt.date.today()
     started = dt.datetime.now(dt.timezone.utc)
-    got, failed = fetch(args.env_file, since, until)
+    got, outcomes = fetch(args.env_file, since, until)
+    failed = [u for u, o in outcomes.items() if o["error"]]
     rows = [row(r, user) for user, r in got]
     bad = [r for r in rows if not (r[0] and r[1] and r[2])]
     rows = [r for r in rows if r[0] and r[1] and r[2]]
@@ -206,7 +212,7 @@ def main() -> int:
                 (FEED, "Reliance SRM portal RTV to Supabase", started, ended, round(secs, 1),
                  f"{int(secs // 60)}m {int(secs % 60)}s", len(rows), len(rows), len(failed), len(bad),
                  "Success" if not failed else "Partial",
-                 json.dumps({"counts": counts, "since": str(since), "until": str(until),
+                 json.dumps({"counts": counts, "since": str(since), "until": str(until), "logins": outcomes,
                              **({"failed_logins": failed} if failed else {})})))
         print("TOTAL " + "  ".join(f"{k}={v}" for k, v in sorted(counts.items())))
         import catalog   # describe this feed in Birbal's pipeline catalog (Master board)
@@ -221,7 +227,7 @@ def main() -> int:
             "runs_on": "GitHub Actions: Reliance SRM portal to Supabase (ril_portal.yml), step 'RTV notes (article details)'",
             "schedule": catalog.RIL_PORTAL_SCHEDULE, "target_tables": [TABLE], "log_source": FEED})
     if failed:
-        print(f"FAILED: login(s) not read: {', '.join(failed)}", file=sys.stderr)
+        print(f"FAILED: login(s) not fully read: {', '.join(failed)}", file=sys.stderr)
         return 1
     return 0
 
