@@ -24,6 +24,8 @@ Adjustment Details (price variance per invoice, deducted):
 A variance on an invoice this advice does not bill is an earlier hold paid BACK, though it prints like a deduction
 and Final Amount subtracts it. On 22 Dec 2026 'Advance Paid' was cash on top of the lines. settle() applies either
 only when that makes the lines add up to the UTR amount (checked on all 571 advices to 24 Dec 2026).
+In early June 2026 the invoice table also lists reversals (our invoice no. + 'R') with no minus sign: money taken
+back, given back later as '_R'. settle() makes them negative on the same condition.
 Footer: 'Final Amount 1,238,433.59' = Net Payable less deductions; the UTR amount sits within a rupee of it.
 """
 
@@ -42,16 +44,28 @@ CN_OLD_RE = re.compile(r"^(.+?)\s+" + _D + r"\s+(?:(.*?)\s+)?(" + _N + r")\s*$")
 ADJ_RE = re.compile(r"^(\S+)\s+" + _D + r"\s+(" + _N + r")\s*(.*)$")
 UTR_RE = re.compile(r"^([A-Z0-9]{10,30})\s+(" + _N + r")\s*$")
 OUR_INVOICE = re.compile(r"^\d{2}[A-Z]{3}-\d+")
+REVERSED = re.compile(r"^(\d{2}[A-Z]{3})-?(\d+R)$")      # '27KOL-00001R' / '27KOL00001R'; '_R' is the money given back
 
 
 def settle(adv: Advice) -> None:
-    """Lines off the UTR amount: count variances on invoices not billed here as paid back, and / or the
-    advance as cash received, whichever makes them add up. Neither does: leave the lines as printed."""
+    """Lines off the UTR amount: make invoice reversals negative; else count variances on invoices not
+    billed here as paid back, and / or the advance as cash received, whichever makes them add up. None does: leave
+    the lines as printed."""
     def gap() -> float:
         return round(adv.payment_amount - sum(l.net_amount or 0 for l in adv.lines), 2)
 
     if not adv.lines or abs(gap()) <= 1:
         return
+    taken = [(l, m) for l in adv.lines if l.line_type == "INVOICE"
+             for m in [REVERSED.match(l.invoice_no or l.doc_ref or "")] if m]
+    if taken:                                         # long advices drift up to Rs 2, as in Advice.check()
+        drift = min(2.0, max(1.0, 0.1 * len(adv.lines)))
+        if abs(gap() + 2 * sum(l.net_amount or 0 for l, _ in taken)) <= drift:
+            for l, m in taken:                        # same shape as the reversals printed under CN/DN
+                l.line_type, l.invoice_no, l.doc_ref = "DEBIT_NOTE", None, f"{m.group(1)}-{m.group(2)}"
+                l.gross_amount, l.tds_amount = None, None
+                l.deduction_amount, l.net_amount = l.net_amount, -(l.net_amount or 0)
+            return
     billed = {l.invoice_no for l in adv.lines if l.line_type == "INVOICE"}
     back = [l for l in adv.lines if l.line_type == "DEDUCTION" and l.description == "Variance"
             and l.invoice_no not in billed]
